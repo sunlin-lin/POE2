@@ -23,7 +23,7 @@ function selected(side){
  $('#enemy-selected').innerHTML=list.map(s=>'<div class="selected-row">'+image(s.unit)+'<strong><small>'+(s.slot<4?'前排':'後排')+' '+(s.slot%4+1)+'</small>'+s.unit.name+'</strong><input type="number" min="1" max="99999" step="1" value="'+s.count+'" aria-label="'+s.unit.name+' '+(s.slot<4?'前排':'後排')+(s.slot%4+1)+'數量" data-enemy-count="'+s.slot+'"><button data-remove-slot="'+s.slot+'" aria-label="移除此格敵軍">×</button></div>').join('');return;
  }
  const list=stacks(side);
- $('#'+side+'-total').textContent=list.length+(side==='enemy'?' / 8 隊':' 種');
+ $('#'+side+'-total').textContent=list.length+(side==='enemy'?' / 8 隊':' 種 · '+list.reduce((s,r)=>s+r.count,0).toLocaleString()+' 兵');
  $('#'+side+'-selected').innerHTML=list.length?list.map(s=>'<div class="selected-row">'+image(s.unit)+'<strong>'+s.unit.name+'</strong><input type="number" min="1" max="99999" step="1" value="'+s.count+'" aria-label="'+(side==='enemy'?'敵方':'我方')+s.unit.name+'數量" data-count="'+s.unit.id+'" data-side="'+side+'"><button data-remove="'+s.unit.id+'" data-side="'+side+'" aria-label="移除'+s.unit.name+'">×</button></div>').join(''):'<div class="empty">點擊上方圖卡加入兵種</div>';
 }
 function render(){for(const side of ['enemy','ally']){catalog(side);selected(side);}}
@@ -54,7 +54,7 @@ document.addEventListener('change',e=>{
  if(el.dataset.count===undefined)return;
  const n=Number(el.value),side=el.dataset.side;
  if(!Number.isInteger(n)||n<1||n>99999){el.value=state[side][el.dataset.count];$('#status').textContent='數量請填 1–99999 的整數';return;}
- state[side][el.dataset.count]=n;invalidate(side==='enemy');
+ state[side][el.dataset.count]=n;invalidate(side==='enemy');if(side==='ally')selected(side);
 });
 function power(grid){return grid.reduce((n,s)=>n+(s?s.unit.power*s.count:0),0).toLocaleString();}
 function slot(s,i,enemy=false){
