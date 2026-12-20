@@ -10,7 +10,7 @@
 <footer>POE2 戰術室 <span>選兵 · 克制 · 佈陣</span></footer>
 <dialog id="import-dialog" aria-labelledby="import-title">
 <div class="import-header"><h2 id="import-title">貼上截圖，在畫布框選</h2><button id="close-import" aria-label="關閉截圖辨識">×</button></div>
-<div class="import-body"><div class="import-actions"><label class="upload-button">上傳截圖<input id="enemy-upload" type="file" accept="image/png,image/jpeg,image/webp" hidden></label><span>遊戲按 Print Screen → 回到畫布按 Ctrl+V</span></div>
+<div class="import-body"><div class="import-actions"><label class="upload-button">選擇圖片<input id="enemy-upload" type="file" accept="image/png,image/jpeg,image/webp" hidden></label><button id="next-paste">清空畫布重貼</button><span>可直接再按 Ctrl+V 換圖，已辨識的我方批次會保留</span></div>
 <div id="ally-controls" hidden>
 <div class="crop-controls"><label>截圖區域 <select id="ally-area"><option value="field">上陣部隊</option><option value="reserve">預備部隊</option></select></label>
 <label>完整排數 <select id="ally-height"><option value="1">1 排</option><option value="2">2 排</option><option value="3">3 排</option><option value="4">4 排</option><option value="5">5 排</option><option value="6">6 排</option></select></label>
@@ -20,4 +20,4 @@
 <div class="crop-controls"><label>每排 <select id="crop-columns"><option value="4">4 格</option><option value="3">3 格</option><option value="2">2 格</option><option value="1">1 格</option></select></label><button id="detect-crop">自動微調框選</button><button id="clear-crop">重新框選</button><button id="recognize-enemy" disabled>辨識框選範圍</button></div><p id="crop-help" class="import-hint">直接在畫布拖曳截取敵方兩排兵種，排除戰力、需求與我方軍隊；畫面縮小顯示，辨識仍使用原圖解析度。可隨時重新框選。上排是後排 II，下排是前排 I。</p></div>
 <div id="recognition-review" class="recognition-review"></div><div class="import-bottom"><span id="apply-info">確認後取代敵方陣容</span><button id="apply-enemy" class="primary" disabled>套用敵方陣容</button></div>
 <small class="import-hint">頭像特徵隨網站載入；首次數字辨識需下載 OCR 元件；截圖在瀏覽器內處理，不會上傳。標示「待確認」的格子請人工核對。</small></div></dialog>
-<script src="troops.js"></script><script src="engine.js"></script><script src="portrait-templates.js"></script><script src="ocr-core.js"></script><script src="app.js?v=ally1"></script><script src="ally-scan.js"></script><script src="screenshot.js?v=ally1"></script></body></html>
+<script src="troops.js"></script><script src="engine.js"></script><script src="portrait-templates.js"></script><script src="ocr-core.js"></script><script src="app.js?v=ally1"></script><script src="ally-scan.js"></script><script src="screenshot.js?v=repaste2"></script></body></html>
