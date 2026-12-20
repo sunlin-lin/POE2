@@ -4,29 +4,51 @@
 const C=ScreenshotCore,dialog=document.querySelector('#import-dialog'),canvas=document.querySelector('#crop-canvas'),ctx=canvas.getContext('2d',{willReadFrequently:true});
 const el=id=>document.getElementById(id);
 let source=null,rect=null,drag=null,rows=[],busy=false,version=0,templatesPromise=null,workerPromise=null;
+function focusCanvas(){canvas.focus({preventScroll:true});}
+function setSelectionReady(){el('recognize-enemy').disabled=busy||!rect||rect.w<30||rect.h<30;}
 function status(t){el('import-status').textContent=t;}
-function open(){if(!dialog.open)dialog.showModal();}
+function open(){if(!dialog.open)dialog.showModal();focusCanvas();if(!source)paint();}
 function paint(){
- if(!source)return;ctx.drawImage(source,0,0,canvas.width,canvas.height);
- if(rect){ctx.save();ctx.strokeStyle='#ef9078';ctx.lineWidth=Math.max(2,canvas.width/300);ctx.strokeRect(rect.x,rect.y,rect.w,rect.h);ctx.setLineDash([6,4]);ctx.lineWidth=1;const n=+el('crop-columns').value;for(let i=1;i<n;i++){const x=rect.x+rect.w*i/n;ctx.beginPath();ctx.moveTo(x,rect.y);ctx.lineTo(x,rect.y+rect.h);ctx.stroke();}ctx.beginPath();ctx.moveTo(rect.x,rect.y+rect.h/2);ctx.lineTo(rect.x+rect.w,rect.y+rect.h/2);ctx.stroke();ctx.restore();}
+ ctx.clearRect(0,0,canvas.width,canvas.height);
+ if(!source){ctx.fillStyle='#101710';ctx.fillRect(0,0,canvas.width,canvas.height);ctx.fillStyle='#b2cf8e';ctx.textAlign='center';ctx.font='24px system-ui';ctx.fillText('Print Screen → 回到此處按 Ctrl+V',canvas.width/2,canvas.height/2);return;}
+ ctx.drawImage(source,0,0,canvas.width,canvas.height);
+ if(rect){
+ ctx.save();ctx.fillStyle='rgba(0,0,0,.60)';
+ ctx.fillRect(0,0,canvas.width,rect.y);ctx.fillRect(0,rect.y+rect.h,canvas.width,canvas.height-rect.y-rect.h);
+ ctx.fillRect(0,rect.y,rect.x,rect.h);ctx.fillRect(rect.x+rect.w,rect.y,canvas.width-rect.x-rect.w,rect.h);
+ ctx.strokeStyle='#ef9078';ctx.lineWidth=Math.max(2,canvas.width/450);ctx.strokeRect(rect.x,rect.y,rect.w,rect.h);
+ ctx.setLineDash([6,4]);ctx.lineWidth=1;const n=+el('crop-columns').value;
+ for(let i=1;i<n;i++){const x=rect.x+rect.w*i/n;ctx.beginPath();ctx.moveTo(x,rect.y);ctx.lineTo(x,rect.y+rect.h);ctx.stroke();}
+ ctx.beginPath();ctx.moveTo(rect.x,rect.y+rect.h/2);ctx.lineTo(rect.x+rect.w,rect.y+rect.h/2);ctx.stroke();ctx.restore();
+ }
 }
 function crop(r){
+ // Selection is in preview coordinates. Read pixels from the unscaled original.
+ const sx=source.width/canvas.width,sy=source.height/canvas.height;
+ const c=document.createElement('canvas');c.width=Math.max(1,Math.round(r.w*sx));c.height=Math.max(1,Math.round(r.h*sy));
+ c.getContext('2d').drawImage(source,r.x*sx,r.y*sy,r.w*sx,r.h*sy,0,0,c.width,c.height);return c;
+}
+function sliceImage(image,r){
  const c=document.createElement('canvas');c.width=Math.max(1,Math.round(r.w));c.height=Math.max(1,Math.round(r.h));
- c.getContext('2d').drawImage(source,r.x,r.y,r.w,r.h,0,0,c.width,c.height);return c;
+ c.getContext('2d').drawImage(image,r.x,r.y,r.w,r.h,0,0,c.width,c.height);return c;
 }
 function resetReview(){rows=[];el('recognition-review').replaceChildren();el('apply-enemy').disabled=true;}
 function detect(){
- if(!source)return;
- const c=crop({x:0,y:0,w:canvas.width,h:canvas.height}),guess=C.detect(c.getContext('2d').getImageData(0,0,c.width,c.height));
- rect=guess||{x:canvas.width*.06,y:canvas.height*.14,w:canvas.width*.8,h:canvas.height*.5};
- if(guess)el('crop-columns').value=guess.columns;
- resetReview();paint();status(guess?'已初步框選；請確認紅框剛好包含兩排兵種。':'請在圖片上拖曳框選兩排兵種，再選擇每排格數。');
+ if(!source||busy)return;
+ const selection=rect||{x:0,y:0,w:canvas.width,h:canvas.height};
+ const c=crop(selection),guess=C.detect(c.getContext('2d').getImageData(0,0,c.width,c.height));
+ if(!guess){status('無法自動微調；請直接在畫布框選敵方兩排兵種。');return;}
+ const sx=selection.w/c.width,sy=selection.h/c.height;
+ rect={x:selection.x+guess.x*sx,y:selection.y+guess.y*sy,w:guess.w*sx,h:guess.h*sy};
+ el('crop-columns').value=guess.columns;
+ resetReview();paint();setSelectionReady();status('已微調框選；確認紅框只包含敵方兩排兵種，再按「辨識框選範圍」。');
 }
 function point(e){const r=canvas.getBoundingClientRect();return {x:Math.max(0,Math.min(canvas.width,(e.clientX-r.left)*canvas.width/r.width)),y:Math.max(0,Math.min(canvas.height,(e.clientY-r.top)*canvas.height/r.height))};}
-canvas.addEventListener('pointerdown',e=>{if(busy||!source)return;drag=point(e);canvas.setPointerCapture(e.pointerId);resetReview();});
+canvas.addEventListener('pointerdown',e=>{if(busy||!source)return;if(e.button!==undefined&&e.button!==0)return;focusCanvas();drag=point(e);canvas.setPointerCapture(e.pointerId);resetReview();});
 canvas.addEventListener('pointermove',e=>{if(!drag)return;const p=point(e);rect={x:Math.min(p.x,drag.x),y:Math.min(p.y,drag.y),w:Math.abs(p.x-drag.x),h:Math.abs(p.y-drag.y)};paint();});
-canvas.addEventListener('pointerup',()=>{if(!drag)return;drag=null;if(rect.w<20||rect.h<20){rect=null;paint();status('框選範圍太小，請重畫兩排兵種區。');}});
-canvas.addEventListener('pointercancel',()=>{drag=null;});
+canvas.addEventListener('pointerup',()=>{if(!drag)return;drag=null;if(!rect||rect.w<20||rect.h<20){rect=null;paint();status('框選範圍太小，請重新框選。');}else status('已框選敵方陣容。確認每排格數後，按「辨識框選範圍」。');setSelectionReady();});
+canvas.addEventListener('pointercancel',()=>{drag=null;setSelectionReady();});
+el('clear-crop').addEventListener('click',()=>{if(busy)return;rect=null;drag=null;resetReview();paint();setSelectionReady();focusCanvas();status('請在完整截圖上重新拖曳框選敵方陣容。');});
 el('crop-columns').addEventListener('change',()=>{resetReview();paint();});
 el('detect-crop').addEventListener('click',detect);
 el('open-import').addEventListener('click',open);
@@ -34,24 +56,25 @@ el('close-import').addEventListener('click',()=>dialog.close());
 async function accept(file){
  if(busy){status('正在辨識，請等本次完成。');return;}
  if(!/^image\/(png|jpeg|webp)$/.test(file.type)){open();status('請使用 PNG、JPG 或 WebP 圖片');return;}
- if(file.size>15*1024*1024){open();status('圖片請小於 15 MB');return;}
+ if(file.size>25*1024*1024){open();status('圖片請小於 25 MB');return;}
  const token=++version;open();status('讀取截圖…');
  try{
  const bitmap=await createImageBitmap(file);
  if(token!==version){bitmap.close();return;}
- const scale=Math.min(1800/bitmap.width,1400/bitmap.height,Math.max(1,720/bitmap.width));
+ if(bitmap.width*bitmap.height>40000000){bitmap.close();status('截圖尺寸過大，請使用 4000 萬像素以內的圖片。');return;}
+ const scale=Math.min(1,1500/bitmap.width,1000/bitmap.height);
  canvas.width=Math.round(bitmap.width*scale);canvas.height=Math.round(bitmap.height*scale);
- const off=document.createElement('canvas');off.width=canvas.width;off.height=canvas.height;off.getContext('2d').drawImage(bitmap,0,0,off.width,off.height);bitmap.close();source=off;
- el('crop-panel').hidden=false;detect();
- if(rect?.cols?.length&&rect?.rows?.length)el('recognize-enemy').click();
+ const off=document.createElement('canvas');off.width=bitmap.width;off.height=bitmap.height;
+ off.getContext('2d').drawImage(bitmap,0,0);bitmap.close();source=off;
+ rect=null;drag=null;resetReview();el('crop-panel').hidden=false;paint();setSelectionReady();focusCanvas();
+ status('已貼上完整截圖。請在畫布拖曳框選敵方兩排兵種，然後辨識框選範圍。');
  }catch{status('無法讀取圖片，請重新上傳 PNG、JPG 或 WebP。');}
 }
 el('enemy-upload').addEventListener('change',e=>{const f=e.target.files[0];e.target.value='';if(f)accept(f);});
 document.addEventListener('paste',e=>{
- const tag=document.activeElement?.tagName;
- if(['INPUT','TEXTAREA'].includes(tag)&&document.activeElement?.type!=='file')return;
  const item=[...(e.clipboardData?.items||[])].find(i=>i.kind==='file'&&i.type.startsWith('image/'));
- if(item){e.preventDefault();const f=item.getAsFile();if(f)accept(f);}
+ const file=item?.getAsFile()||[...(e.clipboardData?.files||[])].find(f=>f.type.startsWith('image/'));
+ if(file){e.preventDefault();accept(file);}
 });
 function timeout(p,ms,label){let timer;return Promise.race([p,new Promise((_,reject)=>{timer=setTimeout(()=>reject(Error(label)),ms);})]).finally(()=>clearTimeout(timer));}
 async function loadImage(url){
@@ -125,14 +148,16 @@ function check(){
 }
 el('recognize-enemy').addEventListener('click',async()=>{
  if(busy||!source||!rect||rect.w<30||rect.h<30){status('請先框選兩排兵種');return;}
- busy=true;resetReview();el('recognize-enemy').disabled=true;el('crop-columns').disabled=true;el('detect-crop').disabled=true;
+ busy=true;resetReview();el('recognize-enemy').disabled=true;el('crop-columns').disabled=true;el('detect-crop').disabled=true;el('clear-crop').disabled=true;
  try{
  status('準備辨識…');
  const [t,wResult]=await Promise.all([templates(),ocrWorker().then(w=>({worker:w})).catch(error=>({error}))]);
  let worker=wResult.worker;
- const grid=C.cells(rect,+el('crop-columns').value);
+ const selected=crop(rect),pixels=selected.getContext('2d',{willReadFrequently:true}).getImageData(0,0,selected.width,selected.height);
+ const columns=+el('crop-columns').value,guess=C.detect(pixels);
+ const grid=C.cells(guess?.columns===columns?guess:{x:0,y:0,w:selected.width,h:selected.height},columns);
  for(let i=0;i<grid.length;i++){
- const cell=grid[i],c=crop(cell),p=c.getContext('2d',{willReadFrequently:true}).getImageData(0,0,c.width,c.height);
+ const cell=grid[i],c=sliceImage(selected,cell),p=c.getContext('2d',{willReadFrequently:true}).getImageData(0,0,c.width,c.height);
  const isEmpty=emptyCell(p),matches=isEmpty?[]:C.matchImage(p,t);
  let count=null;
  status('辨識第 '+(i+1)+' / '+grid.length+' 格…');
@@ -143,7 +168,7 @@ el('recognize-enemy').addEventListener('click',async()=>{
  review();
  status('辨識完成，請核對後套用。'+(t.length<UNITS.length?'部分頭像模板無法載入，請手動確認兵種。':'')+(wResult.error?'數字元件無法載入，請手動填數量。':''));
  }catch(err){status('辨識未完成：'+err.message+'。可重新框選再試。');}
- finally{busy=false;el('recognize-enemy').disabled=false;el('crop-columns').disabled=false;el('detect-crop').disabled=false;check();}
+ finally{busy=false;el('recognize-enemy').disabled=false;el('crop-columns').disabled=false;el('detect-crop').disabled=false;el('clear-crop').disabled=false;setSelectionReady();check();}
 });
 el('apply-enemy').addEventListener('click',()=>{
  check();if(el('apply-enemy').disabled)return;
