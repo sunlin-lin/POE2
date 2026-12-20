@@ -39,10 +39,11 @@ async function accept(file){
  try{
  const bitmap=await createImageBitmap(file);
  if(token!==version){bitmap.close();return;}
- const scale=Math.min(1,1800/bitmap.width,1400/bitmap.height);
+ const scale=Math.min(1800/bitmap.width,1400/bitmap.height,Math.max(1,720/bitmap.width));
  canvas.width=Math.round(bitmap.width*scale);canvas.height=Math.round(bitmap.height*scale);
  const off=document.createElement('canvas');off.width=canvas.width;off.height=canvas.height;off.getContext('2d').drawImage(bitmap,0,0,off.width,off.height);bitmap.close();source=off;
  el('crop-panel').hidden=false;detect();
+ if(rect?.cols?.length&&rect?.rows?.length)el('recognize-enemy').click();
  }catch{status('無法讀取圖片，請重新上傳 PNG、JPG 或 WebP。');}
 }
 el('enemy-upload').addEventListener('change',e=>{const f=e.target.files[0];e.target.value='';if(f)accept(f);});
@@ -58,25 +59,16 @@ async function loadImage(url){
 }
 async function templates(){
  if(!templatesPromise)templatesPromise=(async()=>{
- const list=[];let index=0,loaded=0;
- async function job(){
- while(index<UNITS.length){
- const u=UNITS[index++];
- try{
- const img=await loadImage(u.image),vectors=[];
- for(const zoom of [1,1.10]){
- const c=document.createElement('canvas');c.width=c.height=72;const x=c.getContext('2d',{willReadFrequently:true});
- x.fillStyle='#211b10';x.fillRect(0,0,72,72);
- const sw=img.naturalWidth/zoom,sh=img.naturalHeight/zoom;x.drawImage(img,(img.naturalWidth-sw)/2,(img.naturalHeight-sh)/2,sw,sh,0,0,72,72);
- vectors.push(C.descriptor(x.getImageData(0,0,72,72)));
+ const refs=window.PORTRAIT_REFERENCES;
+ if(!refs||!Array.isArray(refs.templates))throw Error('頭像特徵資料未載入，請重新整理網頁');
+ const result=[];
+ for(const r of refs.templates){
+ const decoded=atob(r.rgb),rgb=Uint8Array.from(decoded,x=>x.charCodeAt(0));
+ result.push({id:r.id,vectors:[C.fromRgb(rgb,refs.width,refs.height)]});
  }
- list.push({id:u.id,vectors});
- }catch{/* Missing/CORS-blocked references remain manual choices. */}
- loaded++;status('下載兵種模板 '+loaded+' / '+UNITS.length+'…');
- }
- }
- await Promise.all(Array.from({length:6},job));return list;
- })().catch(err=>{templatesPromise=null;throw err;});
+ if(!result.length)throw Error('沒有可用的頭像特徵');
+ return result;
+ })().catch(e=>{templatesPromise=null;throw e;});
  return templatesPromise;
 }
 async function ocrWorker(){
@@ -115,7 +107,7 @@ function review(){
  const card=document.createElement('div');card.className='review-card'+(row.uncertain?' uncertain':'');
  const title=document.createElement('strong');title.textContent=(row.slot<4?'前排 I':'後排 II')+'－'+(row.slot%4+1);card.append(title);
  const img=document.createElement('img');img.src=row.preview;img.alt=title.textContent+'原始截圖';card.append(img);
- const note=document.createElement('span');note.className='review-state';note.textContent=row.uncertain?'待確認':'請核對';card.append(note);
+ const note=document.createElement('span');note.className='review-state';note.textContent=(row.similarity!==undefined?'相似度 '+Math.round(row.similarity*100)+'% · ':'')+(row.uncertain?'待確認':'已辨識，請核對');card.append(note);
  const label=document.createElement('label');label.textContent='兵種';
  const select=document.createElement('select');select.setAttribute('aria-label',title.textContent+'兵種');
  const options=[{id:'__unknown',name:'請選擇兵種'},{id:'',name:'空位'},...UNITS];
@@ -141,12 +133,12 @@ el('recognize-enemy').addEventListener('click',async()=>{
  const grid=C.cells(rect,+el('crop-columns').value);
  for(let i=0;i<grid.length;i++){
  const cell=grid[i],c=crop(cell),p=c.getContext('2d',{willReadFrequently:true}).getImageData(0,0,c.width,c.height);
- const isEmpty=emptyCell(p),matches=isEmpty?[]:C.rank(C.descriptor(p),t);
+ const isEmpty=emptyCell(p),matches=isEmpty?[]:C.matchImage(p,t);
  let count=null;
  status('辨識第 '+(i+1)+' / '+grid.length+' 格…');
  if(!isEmpty&&worker){try{const {data}=await timeout(worker.recognize(numberImage(c)),12000,'數字辨識逾時');count=C.parseCount(data.text,data.confidence);}catch{worker.terminate();worker=null;workerPromise=null;}}
- const best=matches[0],certain=best&&best.distance<.65&&(matches[1]?.distance-best.distance>.06);
- rows.push({slot:cell.slot,id:isEmpty?'':best&&best.distance<1.8?String(best.id):'__unknown',count:isEmpty?'':count??'',preview:c.toDataURL('image/png'),uncertain:!isEmpty&&(!certain||count===null)});
+ const best=matches[0],certain=best&&best.distance<.40&&(matches[1]?.distance-best.distance>.025);
+ rows.push({slot:cell.slot,id:isEmpty?'':best&&best.distance<.75?String(best.id):'__unknown',count:isEmpty?'':count??'',preview:c.toDataURL('image/png'),similarity:best?Math.max(0,1-best.distance):undefined,uncertain:!isEmpty&&(!certain||count===null)});
  }
  review();
  status('辨識完成，請核對後套用。'+(t.length<UNITS.length?'部分頭像模板無法載入，請手動確認兵種。':'')+(wResult.error?'數字元件無法載入，請手動填數量。':''));
