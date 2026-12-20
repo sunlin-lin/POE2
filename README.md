@@ -64,3 +64,14 @@ portrait-templates.js 隨網站部署；GitHub Actions 產生器只有 contents:
 這些檢查不代表所有實戰截圖都能辨識正確；使用者提供的兩張附件尚未完成逐像素測試。
 
 額外驗證：node portrait-test.cjs。
+
+
+## 投石機占位
+當遊戲要求我方部署投石機時，勾選「本場需要投石機」，依實際遊戲畫面選擇後排 II 左起第 1–4 格。
+保留格不能配置普通兵，最多上場 7 隊，其餘留候補。關閉設定恢復最多 8 隊。
+投石機顯示專屬圖示；不捏造攻防或戰力，僅作固定占位。排陣對該欄前排加 12% 位置偏好以保護投石機，這是工具的啟發式權重，不是遊戲數值。
+此設定屬我方，會保存於瀏覽器；匯入敵方截圖不會改動。截圖中的 Siege Weapon 任務需求目前不自動辨識。
+占位規則參考使用者提供的實際情況，以及：
+https://raiddex.com/en/path-of-exile-2/guides/conquerors-army
+https://outputlag.com/guides/path-of-exile-2-how-to-get-siege-weapon-fortified-gate/
+驗證：node siege-test.cjs（四種後排位置、7 隊限制、數量與候補守恆、保存／還原、敵方匯入隔離）。
