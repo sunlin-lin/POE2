@@ -5,12 +5,17 @@ const C=ScreenshotCore,dialog=document.querySelector('#import-dialog'),canvas=do
 const el=id=>document.getElementById(id);
 let source=null,rect=null,drag=null,rows=[],busy=false,version=0,templatesPromise=null,workerPromise=null;
 let replacing=null,pending=null;
+function previousOverlap(page,prior){
+ const same=prior.filter(p=>p.area===page.area);
+ if(same.some(p=>p.lines===page.lines&&AllyScan.overlap(p,page)===page.lines))return page.lines;
+ return AllyScan.overlap(same.at(-1),page);
+}
 function refreshOverlap(){
- for(const [i,p] of pages.entries())if(!p.manual)p.skip=AllyScan.overlap(pages.slice(0,i).reverse().find(b=>b.area===p.area),p);
+ for(const [i,p] of pages.entries())if(!p.manual)p.skip=previousOverlap(p,pages.slice(0,i));
 }
 function target(page){
  replacing=page;
- el('recognize-enemy').textContent=page?'辨識並取代第 '+(pages.indexOf(page)+1)+' 批':'辨識框選範圍';
+ el('recognize-enemy').textContent=page?'重新辨識並取代':'辨識框選範圍';
  if(el('next-paste'))el('next-paste').textContent=page?'取消取代，貼下一張':ally?'貼下一張':'清空畫布重貼';
 }
 function prepare(page){
@@ -19,31 +24,74 @@ function prepare(page){
  if(page)el('ally-area').value=page.area;
  canvas.width=960;canvas.height=540;
  resetReview();paint();setSelectionReady();open();
- status(page?'按 Ctrl+V 重貼，辨識成功後才會取代指定批次。':'按 Ctrl+V 貼上新截圖。');
+ status(page?'按 Ctrl+V 重貼，辨識成功後才會取代原圖結果。':'按 Ctrl+V 貼上新截圖。');
  el('import-status').scrollIntoView?.({block:'start'});
 }
 el('next-paste')?.addEventListener('click',()=>prepare(null));
 let ally=false,pages=[],lastBox=null;
 const area=()=>el('ally-area').value;
 const lines=()=>ally?Number(el('ally-height').value):2;
+function manual(show){
+ el('height-wrap').hidden=!show;el('width-wrap').hidden=ally&&!show;
+ el('adjust-grid').textContent=show?'收起校正':'手動校正格線';
+}
+el('adjust-grid')?.addEventListener('click',()=>manual(el('height-wrap').hidden));
+function infer(){
+ const c=crop(rect),guess=AllyScan.layout(c.getContext('2d').getImageData(0,0,c.width,c.height));
+ if(!guess){manual(true);status('未能判斷頭像間距。請只框完整頭像與下方數字，或手動校正格線。');return;}
+ el('crop-columns').value=String(guess.cols);el('ally-height').value=String(guess.lines);
+ paint();status('請核對格線與兵種頭像是否對齊，再按辨識。');
+}
+function showInventory(){
+ const summary=el('ally-summary'),{entries,missing,skipped,count}=AllyScan.inventory(pages);
+ const title=entries.length+' 種 · '+count.toLocaleString()+' 兵'+(missing?'（另有 '+missing+' 筆待補）':'');
+ el('batch-count').textContent=pages.length?title:'';
+ summary.hidden=!pages.length;
+ summary.replaceChildren();
+ const heading=document.createElement('h3');heading.textContent='我方兵力　'+title;summary.append(heading);
+ const table=document.createElement('table');
+ function line(cells,unit,tag='td'){
+  const tr=document.createElement('tr');
+  for(const [i,value] of cells.entries()){
+   const td=document.createElement(tag);
+   if(i===0&&unit){const img=document.createElement('img');img.src=unit.image;img.alt='';img.referrerPolicy='no-referrer';td.append(img);}
+   td.append(document.createTextNode(String(value)));tr.append(td);
+  }
+  table.append(tr);
+ }
+ line(['兵種','上陣','預備','合計'],null,'th');
+ for(const g of entries){
+  const u=UNITS[g.id];
+  line([u.name,g.field||'–',g.reserve||'–',g.total+(g.unknown?' ＋ ?':'')],u);
+ }
+ summary.append(table);
+ if(skipped)summary.append(document.createTextNode('已排除 '+skipped+' 筆重疊資料，可展開原圖核對。'));
+ if(missing)summary.append(document.createTextNode('請在下方補齊兵種或數量。'));
+}
 const enemyHelp=el('crop-help').textContent;
 function preset(reuse=false){
  if(!source||busy||!ally)return;
  if(reuse&&lastBox&&lastBox.width===source.width&&lastBox.height===source.height&&lastBox.area===area()){
-  rect={...lastBox.rect};
+  rect={...lastBox.rect};el('crop-columns').value=lastBox.cols;el('ally-height').value=lastBox.lines;
  }else{
   const [x,y,w,h]=area()==='field'?[744,690,404,175]:[1237,589,403,350];
   el('crop-columns').value='4';el('ally-height').value=area()==='field'?'2':'4';
   rect={x:x*canvas.width/1920,y:y*canvas.height/1080,w:w*canvas.width/1920,h:h*canvas.height/1080};
+  const c=crop(rect),guess=AllyScan.layout(c.getContext('2d').getImageData(0,0,c.width,c.height));
+  if(guess&&guess.score>0){el('crop-columns').value=guess.cols;el('ally-height').value=guess.lines;}
  }
  paint();setSelectionReady();status('確認格線對齊完整兵種與數量，位置不同可直接拖曳重框。');
 }
 function mode(on){
  if(busy)return;
- ally=on;target(null);rect=null;drag=null;rows=[];
+ ally=on;target(null);manual(false);
+ for(const opt of document.querySelectorAll?.('.extra-col')||[])opt.hidden=!ally;
+ el('ally-summary').hidden=true;el('ally-confirm').replaceChildren();
+ el('corrections').open=!ally;el('correction-title').hidden=true;
+ el('recognition-review').className=ally?'recognition-review inventory-cards':'recognition-review';rect=null;drag=null;rows=[];
  el('ally-controls').hidden=!ally;el('detect-crop').hidden=ally;
- el('import-title').textContent=ally?'我方部隊 · 多張辨識':'敵方陣容 · 截圖辨識';
- el('crop-help').textContent=ally?'框住完整格子，排除標題、捲軸與半截的排。每次辨識會保留前面的結果。預備部隊請由上往下捲，重疊處可調整略過排數。':enemyHelp;
+ el('import-title').textContent=ally?'我方兵種庫':'敵方陣容 · 截圖辨識';
+ el('crop-help').textContent=ally?'框住兵種頭像和下方數字，可只框一個兵種。繼續貼圖會合併同兵種的數量。':enemyHelp;
  el('apply-info').textContent=ally?'同兵種合計後更新數量，保留未掃描的兵種':'確認後取代敵方陣容';
  el('apply-enemy').textContent=ally?'更新我方兵種庫':'套用敵方陣容';
  el('crop-columns').value='4';
@@ -60,13 +108,13 @@ el('ally-area').addEventListener('change',()=>{
 el('ally-height').addEventListener('change',paint);
 function pageHeader(box,page,index){
  const bar=document.createElement('div');bar.className='crop-controls';bar.style.gridColumn='1/-1';
- const label=document.createElement('strong');label.textContent='第 '+(index+1)+' 批 · '+(page.area==='field'?'上陣':'預備');
+ const label=document.createElement('strong');label.textContent=(page.area==='field'?'上陣':'預備');
  const skip=document.createElement('select');skip.setAttribute('aria-label','略過重疊排數');
  for(let n=0;n<=page.lines;n++){
   const option=document.createElement('option');option.value=n;option.textContent=n?'略過前 '+n+' 排':'全部計入';skip.append(option);
  }
  skip.value=page.skip;skip.addEventListener('change',()=>{page.skip=+skip.value;page.manual=true;review();});
- const remove=document.createElement('button');remove.textContent='移除此批';
+ const remove=document.createElement('button');remove.textContent='移除此圖';
  remove.addEventListener('click',()=>{
   if(busy)return;
   if(replacing===page)target(null);
@@ -121,7 +169,7 @@ function detect(){
 function point(e){const r=canvas.getBoundingClientRect();return {x:Math.max(0,Math.min(canvas.width,(e.clientX-r.left)*canvas.width/r.width)),y:Math.max(0,Math.min(canvas.height,(e.clientY-r.top)*canvas.height/r.height))};}
 canvas.addEventListener('pointerdown',e=>{if(busy||!source)return;if(e.button!==undefined&&e.button!==0)return;focusCanvas();drag=point(e);canvas.setPointerCapture(e.pointerId);resetReview();});
 canvas.addEventListener('pointermove',e=>{if(!drag)return;const p=point(e);rect={x:Math.min(p.x,drag.x),y:Math.min(p.y,drag.y),w:Math.abs(p.x-drag.x),h:Math.abs(p.y-drag.y)};paint();});
-canvas.addEventListener('pointerup',()=>{if(!drag)return;drag=null;if(!rect||rect.w<20||rect.h<20){rect=null;paint();status('框選範圍太小，請重新框選。');}else status('已框選。確認每排格數後，按「辨識框選範圍」。');setSelectionReady();});
+canvas.addEventListener('pointerup',()=>{if(!drag)return;drag=null;if(!rect||rect.w<20||rect.h<20){rect=null;paint();status('框選範圍太小，請重新框選。');}else if(ally)infer();else status('已框選。確認每排格數後，按「辨識框選範圍」。');setSelectionReady();});
 canvas.addEventListener('pointercancel',()=>{drag=null;setSelectionReady();});
 el('clear-crop').addEventListener('click',()=>{if(busy)return;rect=null;drag=null;resetReview();paint();setSelectionReady();focusCanvas();status('請在完整截圖上重新拖曳框選兵種。');});
 el('crop-columns').addEventListener('change',()=>{resetReview();paint();});
@@ -146,6 +194,11 @@ async function accept(file){
  el('import-status').scrollIntoView?.({block:'start'});
  if(ally){
   if(replacing)lastBox=replacing.box;
+  if(!replacing&&source.width<=850&&source.height<=850){
+   const full={x:0,y:0,w:canvas.width,h:canvas.height};
+   const guess=AllyScan.layout(source.getContext('2d').getImageData(0,0,source.width,source.height));
+   if(guess){rect=full;infer();setSelectionReady();return;}
+  }
   preset(true);
   if(replacing){el('crop-columns').value=replacing.cols;el('ally-height').value=replacing.lines;paint();}
   return;
@@ -210,40 +263,41 @@ function emptyCell(p){
 }
 function review(){
  const box=el('recognition-review');box.replaceChildren();
- if(ally)el('batch-count').textContent='已累積 '+pages.length+' 批';
+ if(ally){
+  el('correction-title').hidden=!pages.length;
+  el('corrections').open=AllyScan.inventory(pages).missing>0;
+ }
  for(const [index,page] of (ally?pages:[{rows}]).entries()){
  if(ally)pageHeader(box,page,index);
  for(const row of page.rows){
  const skipped=ally&&row.slot<page.skip*page.cols;
  const card=document.createElement('div');card.className='review-card'+(row.uncertain?' uncertain':'');
- const title=document.createElement('strong');title.textContent=ally?(skipped?'略過 · ':'')+(page.area==='field'&&page.lines===2?(row.slot<page.cols?'前排 I':'後排 II'):'第 '+(Math.floor(row.slot/page.cols)+1)+' 排')+'－'+(row.slot%page.cols+1):(row.slot<4?'前排 I':'後排 II')+'－'+(row.slot%4+1);card.append(title);
+ const title=document.createElement('strong');title.textContent=ally?(skipped?'已略過':row.id===''?'空位':UNITS[row.id]?.name||'待確認'):(row.slot<4?'前排 I':'後排 II')+'－'+(row.slot%4+1);card.append(title);
  const img=document.createElement('img');img.src=row.preview;img.alt=title.textContent+'原始截圖';card.append(img);
  const note=document.createElement('span');note.className='review-state';note.textContent=(row.similarity!==undefined?'相似度 '+Math.round(row.similarity*100)+'% · ':'')+(row.uncertain?'待確認':'已辨識，請核對');card.append(note);
  const label=document.createElement('label');label.textContent='兵種';
  const select=document.createElement('select');select.setAttribute('aria-label',title.textContent+'兵種');
  const options=[{id:'__unknown',name:'請選擇兵種'},{id:'',name:'空位'},...UNITS];
  for(const o of options){const option=document.createElement('option');option.value=o.id;option.textContent=o.name;select.append(option);}
- select.value=row.id;select.addEventListener('change',()=>{row.id=select.value;input.disabled=row.id==='';if(row.id===''){row.count='';input.value='';}check();});label.append(select);card.append(label);
+ select.value=row.id;select.addEventListener('change',()=>{row.id=select.value;if(ally)title.textContent=row.id===''?'空位':UNITS[row.id]?.name||'待確認';input.disabled=row.id==='';if(row.id===''){row.count='';input.value='';}check();});label.append(select);card.append(label);
  const nl=document.createElement('label');nl.textContent='數量';const input=document.createElement('input');input.type='number';input.min=1;input.max=99999;input.step=1;input.value=row.count??'';input.placeholder='請確認數量';input.disabled=row.id==='';input.setAttribute('aria-label',title.textContent+'數量');
  input.addEventListener('input',()=>{row.count=input.value;check();});nl.append(input);card.append(nl);
  if(skipped){card.style.opacity='.5';select.disabled=input.disabled=true;}
  box.append(card);
  }
  }
- if(ally){
- const summary=document.createElement('div');summary.id='ally-summary';summary.style.gridColumn='1/-1';box.append(summary);
- }
- const label=document.createElement('label');label.className='confirm-import';const confirm=document.createElement('input');confirm.type='checkbox';confirm.id='confirm-import';confirm.checked=false;confirm.addEventListener('change',check);label.append(confirm,document.createTextNode(' 我已核對各格兵種與數量'));box.append(label);check();
+
+ const label=document.createElement('label');label.className='confirm-import';const confirm=document.createElement('input');confirm.type='checkbox';confirm.id='confirm-import';confirm.checked=false;confirm.addEventListener('change',check);label.append(confirm,document.createTextNode(' 我已核對兵種與數量'));if(ally){el('ally-confirm').replaceChildren();if(pages.length)el('ally-confirm').append(label);}else box.append(label);check();
 }
 function check(){
  if(ally){
   let ok=false;
-  const summary=el('ally-summary');
+  showInventory();
   try{
    const totals=AllyScan.totals(pages),entries=Object.entries(totals);
-   if(summary)summary.textContent='合計 '+entries.length+' 種 · '+entries.map(([id,n])=>UNITS[id].name+' × '+n).join('、');
+
    ok=entries.length>0;
-  }catch(err){if(summary)summary.textContent=err.message;}
+  }catch(err){if(err.message.includes('99999'))el('ally-summary').append(document.createTextNode(err.message));}
   el('apply-enemy').disabled=busy||!!replacing||!ok||!el('confirm-import')?.checked;
   return;
  }
@@ -272,16 +326,17 @@ el('recognize-enemy').addEventListener('click',async()=>{
  }
  if(ally){
   const page={rows,area:area(),cols:columns,lines:lines()};
-  page.box=lastBox={width:source.width,height:source.height,rect:{...rect},area:area()};
+  page.box=lastBox={cols:columns,lines:page.lines,width:source.width,height:source.height,rect:{...rect},area:area()};
   if(replacing){
    const index=pages.indexOf(replacing);
-   if(index<0)throw Error('請重新選擇要取代的批次');
+   if(index<0)throw Error('請重新選擇要取代的截圖');
    pages[index]=page;target(null);
   }else pages.push(page);
   refreshOverlap();
  }
  review();
- status((ally?'已累積 '+pages.length+' 批，可換區域或繼續貼圖。'+(pages.find(p=>p.rows===rows)?.skip?'偵測到重疊，已略過前 '+pages.find(p=>p.rows===rows)?.skip+' 排。':''):'辨識完成，請核對後套用。')+(t.length<UNITS.length?'部分頭像模板無法載入，請手動確認兵種。':'')+(wResult.error?'數字元件無法載入，請手動填數量。':''));
+ if(ally)el('ally-summary').scrollIntoView?.({block:'start'});
+ status((ally?'已更新我方兵力，可繼續貼圖。'+(pages.find(p=>p.rows===rows)?.skip?'偵測到重疊，已略過前 '+pages.find(p=>p.rows===rows)?.skip+' 排。':''):'辨識完成，請核對後套用。')+(t.length<UNITS.length?'部分頭像模板無法載入，請手動確認兵種。':'')+(wResult.error?'數字元件無法載入，請手動填數量。':''));
  }catch(err){status('辨識未完成：'+err.message+'。可重新框選再試。');}
  finally{busy=false;for(const id of ['ally-area','ally-height','preset','open-import','open-ally'])el(id).disabled=false;el('recognize-enemy').disabled=false;el('crop-columns').disabled=false;el('detect-crop').disabled=false;el('clear-crop').disabled=false;setSelectionReady();check();
  if(pending){const next=pending;pending=null;await accept(next);}
