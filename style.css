@@ -5,3 +5,15 @@
 .confirm-import{grid-column:1/-1;display:flex;gap:8px;align-items:center;color:var(--gold);font-size:12px}.confirm-import input{width:auto}
 
 #crop-canvas:focus-visible{outline:2px solid var(--gold);outline-offset:-2px}.crop-wrap{min-height:180px}.crop-controls button:disabled{cursor:not-allowed}
+
+#ally-summary{margin:18px 0;scroll-margin-top:84px}
+#ally-summary h3{font-size:17px;color:var(--gold);margin:0 0 10px}
+#ally-summary table{border-collapse:collapse;width:100%;font-size:14px;font-variant-numeric:tabular-nums}
+#ally-summary td,#ally-summary th{padding:6px;text-align:right;border-bottom:1px solid var(--line)}
+#ally-summary th:first-child,#ally-summary td:first-child{text-align:left}
+#ally-summary td:last-child{font-weight:bold;color:var(--gold)}
+#ally-summary img{width:36px;height:32px;vertical-align:middle;margin-right:8px;object-fit:cover}
+#correction-title{cursor:pointer;padding:12px 0;color:var(--gold)}
+#ally-confirm{margin-top:12px}
+#batch-count{color:var(--gold);font-size:14px}
+#corrections .inventory-cards{grid-template-columns:repeat(auto-fit,minmax(148px,1fr))}
