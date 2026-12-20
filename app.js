@@ -7,9 +7,9 @@ const SUPPORT={fire:'鄰近近戰火焰支援',lightning:'鄰近近戰閃電支�
 function features(u){return [u.counter?'對'+u.counter+' ×2':'',u.element?u.element+'攻擊':'',u.shield?'遠程減傷 75%':'',u.immune?'免疫不潔魔法':'',u.physical<1?'物理減傷 '+Math.round((1-u.physical)*100)+'%':'',SUPPORT[u.support]||'',u.vamp?'吸血配置加成':'',u.expires?'戰後死亡':''].filter(Boolean).join(' · ');}
 function image(u){return '<img class="portrait" src="'+u.image+'" alt="'+u.name+'" loading="lazy" referrerpolicy="no-referrer">';}
 document.addEventListener('error',e=>{if(e.target instanceof HTMLImageElement){e.target.removeAttribute('src');e.target.alt='⚔ '+e.target.alt;e.target.style.fontSize='10px';}},true);
-function stacks(side){return Object.entries(state[side]).map(([id,count])=>({unit:UNITS[+id],count}));}
-function save(){try{localStorage.setItem(KEY,JSON.stringify(state));}catch{$('#status').textContent='瀏覽器無法儲存設定；本次仍可正常使用';}}
-function load(){try{const s=JSON.parse(localStorage.getItem(KEY)||'null');for(const side of ['enemy','ally']){for(const [id,n] of Object.entries(s?.[side]||{})){if(UNITS[+id]&&String(+id)===id&&Number.isInteger(n)&&n>=1&&n<=99999&&(side!=='enemy'||Object.keys(state.enemy).length<8))state[side][id]=n;}}}catch{/* Ignore corrupt browser storage. */}}
+function stacks(side){if(side==='enemy'&&enemyGrid)return enemyGrid.filter(Boolean);return Object.entries(state[side]).map(([id,count])=>({unit:UNITS[+id],count}));}
+function save(){try{localStorage.setItem(KEY,JSON.stringify({...state,enemySlots:enemyGrid?enemyGrid.map(s=>s?{id:s.unit.id,count:s.count}:null):null}));}catch{$('#status').textContent='瀏覽器無法儲存設定；本次仍可正常使用';}}
+function load(){try{const s=JSON.parse(localStorage.getItem(KEY)||'null');for(const side of ['enemy','ally']){for(const [id,n] of Object.entries(s?.[side]||{})){if(UNITS[+id]&&String(+id)===id&&Number.isInteger(n)&&n>=1&&n<=99999&&(side!=='enemy'||Object.keys(state.enemy).length<8))state[side][id]=n;}}if(Array.isArray(s?.enemySlots)&&s.enemySlots.length===8){const g=s.enemySlots.map(x=>x&&UNITS[x.id]&&Number.isInteger(x.count)&&x.count>=1&&x.count<=99999?{unit:UNITS[x.id],count:x.count}:null);if(g.some(Boolean))enemyGrid=g;}}catch{/* Ignore corrupt browser storage. */}}
 function invalidate(enemyChanged=false){result=null;$('#result').hidden=true;if(enemyChanged)enemyGrid=null;$('#status').textContent='已更新選擇，按「自動佈陣」取得結果';save();}
 function catalog(side){
  const q=$('#'+side+'-search').value.trim(),f=$('#'+side+'-faction').value;
@@ -17,6 +17,11 @@ function catalog(side){
  $('#'+side+'-catalog').innerHTML=list.length?list.map(u=>'<button class="troop '+(state[side][u.id]?'chosen':'')+'" data-side="'+side+'" data-unit="'+u.id+'" aria-pressed="'+!!state[side][u.id]+'" title="'+features(u)+'">'+image(u)+'<strong>'+u.name+'</strong><small>'+u.faction+' · '+(u.ranged?'遠程':'近戰')+'</small></button>').join(''):'<div class="empty">找不到符合的兵種</div>';
 }
 function selected(side){
+ if(side==='enemy'&&enemyGrid){
+ const list=enemyGrid.map((s,i)=>s?{...s,slot:i}:null).filter(Boolean);
+ $('#enemy-total').textContent=list.length+' / 8 隊';
+ $('#enemy-selected').innerHTML=list.map(s=>'<div class="selected-row">'+image(s.unit)+'<strong><small>'+(s.slot<4?'前排':'後排')+' '+(s.slot%4+1)+'</small>'+s.unit.name+'</strong><input type="number" min="1" max="99999" step="1" value="'+s.count+'" aria-label="'+s.unit.name+' '+(s.slot<4?'前排':'後排')+(s.slot%4+1)+'數量" data-enemy-count="'+s.slot+'"><button data-remove-slot="'+s.slot+'" aria-label="移除此格敵軍">×</button></div>').join('');return;
+ }
  const list=stacks(side);
  $('#'+side+'-total').textContent=list.length+(side==='enemy'?' / 8 隊':' 種');
  $('#'+side+'-selected').innerHTML=list.length?list.map(s=>'<div class="selected-row">'+image(s.unit)+'<strong>'+s.unit.name+'</strong><input type="number" min="1" max="99999" step="1" value="'+s.count+'" aria-label="'+(side==='enemy'?'敵方':'我方')+s.unit.name+'數量" data-count="'+s.unit.id+'" data-side="'+side+'"><button data-remove="'+s.unit.id+'" data-side="'+side+'" aria-label="移除'+s.unit.name+'">×</button></div>').join(''):'<div class="empty">點擊上方圖卡加入兵種</div>';
@@ -28,8 +33,14 @@ for(const side of ['enemy','ally']){
  $('#'+side+'-faction').addEventListener('change',()=>catalog(side));
 }
 document.addEventListener('click',e=>{
+ const remove=e.target.closest('[data-remove-slot]');if(remove){enemyGrid[+remove.dataset.removeSlot]=null;syncEnemy();invalidate(false);catalog('enemy');selected('enemy');return;}
  const b=e.target.closest('[data-unit],[data-remove]');if(!b)return;
  const side=b.dataset.side,id=b.dataset.unit??b.dataset.remove;
+ if(side==='enemy'&&enemyGrid){
+ if(state.enemy[id])enemyGrid=enemyGrid.map(s=>s?.unit.id===+id?null:s);
+ else{const pos=enemyGrid.findIndex(s=>!s);if(pos<0){$('#status').textContent='敵方最多 8 隊';return;}enemyGrid[pos]={unit:UNITS[+id],count:1};}
+ syncEnemy();invalidate(false);catalog(side);selected(side);return;
+ }
  if(b.dataset.remove!==undefined||state[side][id])delete state[side][id];
  else{
  if(side==='enemy'&&Object.keys(state.enemy).length>=8){$('#status').textContent='敵方最多 8 隊，請先取消一個兵種';return;}
@@ -38,7 +49,9 @@ document.addEventListener('click',e=>{
  invalidate(side==='enemy');catalog(side);selected(side);
 });
 document.addEventListener('change',e=>{
- const el=e.target;if(el.dataset.count===undefined)return;
+ const el=e.target;
+ if(el.dataset.enemyCount!==undefined){const s=enemyGrid[+el.dataset.enemyCount],n=Number(el.value);if(!Number.isInteger(n)||n<1||n>99999){el.value=s.count;$('#status').textContent='數量請填 1–99999 的整數';return;}s.count=n;syncEnemy();invalidate(false);return;}
+ if(el.dataset.count===undefined)return;
  const n=Number(el.value),side=el.dataset.side;
  if(!Number.isInteger(n)||n<1||n>99999){el.value=state[side][el.dataset.count];$('#status').textContent='數量請填 1–99999 的整數';return;}
  state[side][el.dataset.count]=n;invalidate(side==='enemy');
@@ -61,7 +74,7 @@ $('#battle').addEventListener('change',e=>{
  if(e.target.dataset.position===undefined)return;
  const from=+e.target.dataset.position,to=+e.target.value;
  [enemyGrid[from],enemyGrid[to]]=[enemyGrid[to],enemyGrid[from]];
- result=null;board();$('#status').textContent='敵方站位已調整，請重新佈陣';
+ result=null;save();selected('enemy');board();$('#status').textContent='敵方站位已調整，請重新佈陣';
 });
 $('#plan').addEventListener('click',async()=>{
  if(!stacks('enemy').length||!stacks('ally').length){$('#status').textContent='請先選擇敵我雙方兵種';return;}
@@ -87,4 +100,10 @@ $('#demo').addEventListener('click',()=>{
  for(let [name,n] of [['皇家騎士',10],['艾茲麥士兵',18],['阿札克長矛鬥士',15],['鐵之大奇術師',12],['邪教射手',10],['阿札克薩滿',5]])state.ally[UNITS.find(u=>u.name===name).id]=n;
  invalidate(true);render();$('#status').textContent='範例已載入，按「自動佈陣」查看結果';
 });
-load();render();
+function syncEnemy(){state.enemy={};for(const s of enemyGrid||[])if(s)state.enemy[s.unit.id]=(state.enemy[s.unit.id]||0)+s.count;}
+window.addEventListener('enemy-import',e=>{
+ const grid=ScreenshotCore.toGrid(e.detail,UNITS);
+ enemyGrid=grid;syncEnemy();invalidate(false);catalog('enemy');selected('enemy');
+ $('#status').textContent='已匯入 '+grid.filter(Boolean).length+' 隊敵軍；我方兵種庫已保留';
+});
+load();if(enemyGrid)syncEnemy();render();
