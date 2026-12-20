@@ -22,7 +22,7 @@ function effective(stack,grid,i){
  if(u.solo&&!grid.some((s,j)=>s&&adjacent(i,j)))f*=2;
  return f;
 }
-function evaluate(grid,enemy,detail=false){
+function evaluate(grid,enemy,detail=false,blockedSlots=[]){
  let total=0, notes=[];
  const enemyWeight=enemy.reduce((s,x)=>s+(x?x.unit.power*x.count:0),0)||1;
  grid.forEach((s,i)=>{
@@ -48,6 +48,7 @@ function evaluate(grid,enemy,detail=false){
  if(i<4&&u.ranged)value*=.65;
  if(i>=4&&u.ranged&&grid[i-4])value*=1.18;
  if(u.expires)value*=.8;
+ if(i<4&&blockedSlots.includes(i+4))value*=1.12;
  grid.forEach((p,j)=>{
  if(!p||i===j)return;
  const z=p.unit;
@@ -57,6 +58,7 @@ function evaluate(grid,enemy,detail=false){
  total+=value;
  if(detail){
  let why=[i<4?'前排承傷':'後排配置'];
+ if(i<4&&blockedSlots.includes(i+4))why.push('保護後方投石機');
  if(i>=4&&u.ranged&&grid[i-4])why.push('由前排保護');
  if(out>1)why.push('對'+v.name+'有傷害優勢');
  if(out<1)why.push('對'+v.name+'傷害受限');
@@ -69,12 +71,13 @@ function evaluate(grid,enemy,detail=false){
  });
  return detail?{score:total,notes}:total;
 }
-function autoEnemy(stacks){
+function autoEnemy(stacks,blockedSlots=[]){
  let grid=Array(8).fill(null);
- for(let s of stacks){let preferred=s.unit.ranged?[4,5,6,7,0,1,2,3]:[0,1,2,3,4,5,6,7];let i=preferred.find(i=>!grid[i]);if(i!==undefined)grid[i]=s;}
+ for(let s of stacks){let preferred=s.unit.ranged?[4,5,6,7,0,1,2,3]:[0,1,2,3,4,5,6,7];let i=preferred.find(i=>!grid[i]&&!blockedSlots.includes(i));if(i!==undefined)grid[i]=s;}
  return grid;
 }
-function plan(pool,enemy){
+function plan(pool,enemy,blockedSlots=[]){
+ if(!Array.isArray(blockedSlots)||blockedSlots.some(i=>!Number.isInteger(i)||i<4||i>7)||new Set(blockedSlots).size!==blockedSlots.length||blockedSlots.length>1)throw Error('投石機只能保留一個後排位置');
  if(!pool.length||!enemy.some(Boolean))throw Error('請先選擇雙方兵種');
  if(pool.some(s=>!Number.isInteger(s.count)||s.count<1||s.count>99999))throw Error('數量必須是 1–99999 的整數');
  let ranked=pool.slice().sort((a,b)=>b.unit.power*b.count-a.unit.power*a.count);
@@ -82,20 +85,22 @@ function plan(pool,enemy){
  // Multiple deterministic starts, then best-improvement swaps and reserve replacements.
  for(let seed=0;seed<5;seed++){
  let ordered=ranked.slice();if(seed)ordered.sort((a,b)=>((a.unit.id*17+seed*31)%79)-((b.unit.id*17+seed*31)%79));
- let grid=autoEnemy(ordered.slice(0,8)),score=evaluate(grid,enemy);
+ let grid=autoEnemy(ordered.slice(0,8-blockedSlots.length),blockedSlots),score=evaluate(grid,enemy,false,blockedSlots);
  for(let pass=0;pass<12;pass++){
  let next=null,nextScore=score;
  for(let i=0;i<8;i++){
+ if(blockedSlots.includes(i))continue;
  for(let j=i+1;j<8;j++){
- let g=grid.slice();[g[i],g[j]]=[g[j],g[i]];let n=evaluate(g,enemy);if(n>nextScore+1e-7){next=g;nextScore=n;}
+ if(blockedSlots.includes(j))continue;
+ let g=grid.slice();[g[i],g[j]]=[g[j],g[i]];let n=evaluate(g,enemy,false,blockedSlots);if(n>nextScore+1e-7){next=g;nextScore=n;}
  }
- for(let s of pool){if(grid.includes(s))continue;let g=grid.slice();g[i]=s;let n=evaluate(g,enemy);if(n>nextScore+1e-7){next=g;nextScore=n;}}
+ for(let s of pool){if(grid.includes(s))continue;let g=grid.slice();g[i]=s;let n=evaluate(g,enemy,false,blockedSlots);if(n>nextScore+1e-7){next=g;nextScore=n;}}
  }
  if(!next)break;grid=next;score=nextScore;
  }
  if(score>bestScore){best=grid;bestScore=score;}
  }
- return {grid:best,...evaluate(best,enemy,true),reserve:pool.filter(s=>!best.includes(s))};
+ return {grid:best,blockedSlots:blockedSlots.slice(),...evaluate(best,enemy,true,blockedSlots),reserve:pool.filter(s=>!best.includes(s))};
 }
 const api={multiplier,adjacent,evaluate,autoEnemy,plan};
 if(typeof module!=='undefined')module.exports=api;else root.Planner=api;
