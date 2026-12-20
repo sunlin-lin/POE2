@@ -73,14 +73,31 @@ const scan=node('recognize-enemy').handlers.click();
 paste();
 await scan;
 assert.equal(ocrCalls,52);
-assert.equal(node('batch-count').textContent,'已累積 3 批');
+assert.equal(node('batch-count').textContent,'1 種 · 200 兵');
 assert.equal(node('recognize-enemy').disabled,false);
 node('next-paste').handlers.click();
 assert.equal(node('recognize-enemy').disabled,true);
-assert.equal(node('batch-count').textContent,'已累積 3 批');
+assert.equal(node('batch-count').textContent,'1 種 · 200 兵');
 node('confirm-import').checked=true;
 node('apply-enemy').handlers.click();
 assert.equal(imported[0],200);
+for(const [cols,lines] of [[1,1],[3,1],[2,3],[4,4],[5,2],[4,2],[3,3]]){
+ const width=cols*101,height=lines*87,data=new Uint8ClampedArray(width*height*4);
+ for(let y=0;y<height;y++)for(let x=0;x<width;x++){
+  const i=(y*width+x)*4;
+  data.fill(x%101<6||y%87<5?12:95,i,i+3);
+ }
+ const got=AllyScan.layout({width,height,data});
+ assert.equal(got?.cols,cols);assert.equal(got?.lines,lines);
+}
+const group=AllyScan.inventory([
+ {area:'field',skip:0,cols:2,rows:[{id:'1',count:34},{id:'2',count:74}]},
+ {area:'reserve',skip:1,cols:1,rows:[{id:'2',count:74},{id:'1',count:19},{id:'3',count:''},{id:'',count:''}]}
+]);
+assert.equal(group.entries.length,3);assert.equal(group.count,127);
+assert.equal(group.entries.find(u=>u.id==='1').total,53);
+assert.equal(group.missing,1);assert.equal(group.skipped,1);
+console.log('PASS: variable portrait layouts and per-unit inventory with unread counts');
 const make=counts=>({cols:2,lines:2,skip:0,rows:counts.map(count=>({id:'0',count}))});
 const a=make([34,74,70,94]),b=make([70,94,72,57]);
 b.skip=AllyScan.overlap(a,b);assert.equal(b.skip,1);
