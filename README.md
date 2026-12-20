@@ -59,7 +59,7 @@ index.html：頁面；style.css：樣式；app.js：互動與儲存；troops.js�
 scripts/build_templates.py 直接從 PoE2DB 的 MediumPortrait 原圖重新取樣，產生本專案自己的 77 種兵種特徵，來源尺寸 139×119。
 portrait-templates.js 隨網站部署；GitHub Actions 產生器只有 contents: read 權限，不會自動寫入儲存庫。重新產生時可從 workflow artifact 取得 JSON。
 自動定位改用亮度投影，可辨識金色與藍色等不同背景；保留人工框選與逐格修正。
-定位成功後，貼圖即開始辨識。畫面顯示的是影像相似度，並非統計準確率。
+貼圖後先在畫布框選敵方兩排，再按「辨識框選範圍」。畫面顯示的是影像相似度，並非統計準確率。
 已通過 77 種原圖特徵的 3 倍縮放、亮度變化與數量框遮罩測試，並用參考站公開的 crop_example.jpg 檢查自動定位與 8 格兵種候選輸出。
 這些檢查不代表所有實戰截圖都能辨識正確；使用者提供的兩張附件尚未完成逐像素測試。
 
@@ -75,3 +75,12 @@ portrait-templates.js 隨網站部署；GitHub Actions 產生器只有 contents:
 https://raiddex.com/en/path-of-exile-2/guides/conquerors-army
 https://outputlag.com/guides/path-of-exile-2-how-to-get-siege-weapon-fortified-gate/
 驗證：node siege-test.cjs（四種後排位置、7 隊限制、數量與候補守恆、保存／還原、敵方匯入隔離）。
+
+
+## Print Screen 畫布截圖
+在遊戲按 Print Screen，回到網站按 Ctrl+V（或先開啟「貼圖／框選敵方陣容」）。整張截圖會顯示於畫布。
+拖曳框出敵方兩排，確認每排格數，按「辨識框選範圍」，再確認與套用。可反向拖曳、重新框選或用「自動微調框選」校正。
+不再自動分析整張螢幕，僅處理框選範圍。畫布縮圖供操作，框選座標映射回原圖，保留原始像素進行辨識。
+支援 PNG/JPG/WebP，25 MB／4000 萬像素以內。若 Windows 的 Print Screen 開啟擷取工具，請先完成截圖，確保圖片已進入剪貼簿。
+畫布貼上使用瀏覽器 paste 事件，不需要額外讀取剪貼簿權限；不含圖片的文字貼上照常運作。
+驗證：node crop-test.cjs，使用 DOM／剪貼簿事件模擬檢查全螢幕貼圖、手動框選、原圖解析度裁切與重選；未驗證真實 Print Screen 按鍵。
