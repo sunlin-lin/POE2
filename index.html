@@ -15,5 +15,5 @@
 <div id="crop-panel" hidden><div class="crop-wrap"><canvas id="crop-canvas" aria-label="敵方截圖，拖曳框選兩排兵種"></canvas></div>
 <div class="crop-controls"><label>每排 <select id="crop-columns"><option value="4">4 格</option><option value="3">3 格</option><option value="2">2 格</option><option value="1">1 格</option></select></label><button id="detect-crop">重新找陣容區</button><button id="recognize-enemy">開始辨識</button></div><p class="import-hint">紅框只框兩排兵種，排除戰力及需求區。可在圖片上拖曳重畫。上排是後排 II，下排是前排 I。</p></div>
 <div id="recognition-review" class="recognition-review"></div><div class="import-bottom"><span>確認後取代敵方陣容</span><button id="apply-enemy" class="primary" disabled>套用敵方陣容</button></div>
-<small class="import-hint">首次辨識需下載 OCR 元件與兵種模板；截圖在瀏覽器內處理，不會上傳。標示「待確認」的格子請人工核對。</small></div></dialog>
-<script src="troops.js"></script><script src="engine.js"></script><script src="ocr-core.js"></script><script src="app.js"></script><script src="screenshot.js"></script></body></html>
+<small class="import-hint">頭像特徵隨網站載入；首次數字辨識需下載 OCR 元件；截圖在瀏覽器內處理，不會上傳。標示「待確認」的格子請人工核對。</small></div></dialog>
+<script src="troops.js"></script><script src="engine.js"></script><script src="portrait-templates.js"></script><script src="ocr-core.js"></script><script src="app.js"></script><script src="screenshot.js"></script></body></html>
