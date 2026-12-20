@@ -1,6 +1,6 @@
 'use strict';
 const $=s=>document.querySelector(s);
-const state={enemy:{},ally:{}};
+const state={enemy:{},ally:{},allySiegeSlot:null};
 let enemyGrid=null,result=null;
 const KEY='poe2-army-planner-v1';
 const SUPPORT={fire:'鄰近近戰火焰支援',lightning:'鄰近近戰閃電支援',endurance:'相鄰友軍耐力',inspired:'同列友軍鼓舞',front:'前方友軍支援',heal:'相鄰友軍治療'};
@@ -9,7 +9,7 @@ function image(u){return '<img class="portrait" src="'+u.image+'" alt="'+u.name+
 document.addEventListener('error',e=>{if(e.target instanceof HTMLImageElement){e.target.removeAttribute('src');e.target.alt='⚔ '+e.target.alt;e.target.style.fontSize='10px';}},true);
 function stacks(side){if(side==='enemy'&&enemyGrid)return enemyGrid.filter(Boolean);return Object.entries(state[side]).map(([id,count])=>({unit:UNITS[+id],count}));}
 function save(){try{localStorage.setItem(KEY,JSON.stringify({...state,enemySlots:enemyGrid?enemyGrid.map(s=>s?{id:s.unit.id,count:s.count}:null):null}));}catch{$('#status').textContent='瀏覽器無法儲存設定；本次仍可正常使用';}}
-function load(){try{const s=JSON.parse(localStorage.getItem(KEY)||'null');for(const side of ['enemy','ally']){for(const [id,n] of Object.entries(s?.[side]||{})){if(UNITS[+id]&&String(+id)===id&&Number.isInteger(n)&&n>=1&&n<=99999&&(side!=='enemy'||Object.keys(state.enemy).length<8))state[side][id]=n;}}if(Array.isArray(s?.enemySlots)&&s.enemySlots.length===8){const g=s.enemySlots.map(x=>x&&UNITS[x.id]&&Number.isInteger(x.count)&&x.count>=1&&x.count<=99999?{unit:UNITS[x.id],count:x.count}:null);if(g.some(Boolean))enemyGrid=g;}}catch{/* Ignore corrupt browser storage. */}}
+function load(){try{const s=JSON.parse(localStorage.getItem(KEY)||'null');if(Number.isInteger(s?.allySiegeSlot)&&s.allySiegeSlot>=4&&s.allySiegeSlot<=7)state.allySiegeSlot=s.allySiegeSlot;for(const side of ['enemy','ally']){for(const [id,n] of Object.entries(s?.[side]||{})){if(UNITS[+id]&&String(+id)===id&&Number.isInteger(n)&&n>=1&&n<=99999&&(side!=='enemy'||Object.keys(state.enemy).length<8))state[side][id]=n;}}if(Array.isArray(s?.enemySlots)&&s.enemySlots.length===8){const g=s.enemySlots.map(x=>x&&UNITS[x.id]&&Number.isInteger(x.count)&&x.count>=1&&x.count<=99999?{unit:UNITS[x.id],count:x.count}:null);if(g.some(Boolean))enemyGrid=g;}}catch{/* Ignore corrupt browser storage. */}}
 function invalidate(enemyChanged=false){result=null;$('#result').hidden=true;if(enemyChanged)enemyGrid=null;$('#status').textContent='已更新選擇，按「自動佈陣」取得結果';save();}
 function catalog(side){
  const q=$('#'+side+'-search').value.trim(),f=$('#'+side+'-faction').value;
@@ -58,6 +58,7 @@ document.addEventListener('change',e=>{
 });
 function power(grid){return grid.reduce((n,s)=>n+(s?s.unit.power*s.count:0),0).toLocaleString();}
 function slot(s,i,enemy=false){
+ if(!enemy&&result?.blockedSlots?.includes(i))return '<div class="slot siege-slot"><img class="portrait" src="siege.svg" alt="投石機"><div><strong>投石機</strong><small>固定占位 · 不計兵力</small></div><span class="position">後'+(i%4+1)+'</span></div>';
  if(!s)return '<div class="slot"><span class="position">'+(i<4?'前':'後')+(i%4+1)+'</span><small>空位</small></div>';
  let note=result?.notes.find(n=>n.slot===i);
  let reasons=enemy?'':note?.reasons.join(' · ')||'';
@@ -82,18 +83,18 @@ $('#plan').addEventListener('click',async()=>{
  await new Promise(resolve=>requestAnimationFrame(()=>setTimeout(resolve,0)));
  try{
  if(!enemyGrid)enemyGrid=Planner.autoEnemy(stacks('enemy'));
- result=Planner.plan(stacks('ally'),enemyGrid);board();
- $('#status').textContent='已完成 · 上場 '+result.grid.filter(Boolean).length+' 隊'+(result.reserve.length?'，候補 '+result.reserve.length+' 種':'');
+ result=Planner.plan(stacks('ally'),enemyGrid,state.allySiegeSlot===null?[]:[state.allySiegeSlot]);board();
+ $('#status').textContent='已完成 · 上場 '+result.grid.filter(Boolean).length+' 隊'+(result.blockedSlots.length?'，已保留投石機位置':'')+(result.reserve.length?'，候補 '+result.reserve.length+' 種':'');
  $('#result').scrollIntoView({behavior:'smooth',block:'start'});
  }catch(err){$('#status').textContent=err.message;}finally{button.disabled=false;}
 });
 $('#copy').addEventListener('click',async()=>{
  if(!result)return;
  let text='POE2 推薦陣型\n';
- for(let r=0;r<2;r++)text+=(r?'後排 II':'前排 I')+'：'+result.grid.slice(r*4,r*4+4).map(s=>s?s.unit.name+' × '+s.count:'空位').join(' | ')+'\n';
+ for(let r=0;r<2;r++)text+=(r?'後排 II':'前排 I')+'：'+result.grid.slice(r*4,r*4+4).map((s,j)=>result.blockedSlots.includes(r*4+j)?'投石機（固定占位）':s?s.unit.name+' × '+s.count:'空位').join(' | ')+'\n';
  try{await navigator.clipboard.writeText(text);$('#status').textContent='陣型已複製';}catch{$('#status').textContent='無法存取剪貼簿，請直接參照下方陣型';}
 });
-$('#reset').addEventListener('click',()=>{state.enemy={};state.ally={};enemyGrid=null;invalidate(true);render();$('#status').textContent='已清空';});
+$('#reset').addEventListener('click',()=>{state.enemy={};state.ally={};state.allySiegeSlot=null;syncSiegeControls();enemyGrid=null;invalidate(true);render();$('#status').textContent='已清空';});
 $('#demo').addEventListener('click',()=>{
  state.enemy={};state.ally={};
  for(let [name,n] of [['鮮血部眾',12],['幽懼之翼',8],['法里登折磨者',10],['象龜',3]])state.enemy[UNITS.find(u=>u.name===name).id]=n;
@@ -106,4 +107,17 @@ window.addEventListener('enemy-import',e=>{
  enemyGrid=grid;syncEnemy();invalidate(false);catalog('enemy');selected('enemy');
  $('#status').textContent='已匯入 '+grid.filter(Boolean).length+' 隊敵軍；我方兵種庫已保留';
 });
-load();if(enemyGrid)syncEnemy();render();
+function syncSiegeControls(){
+ $('#siege-enabled').checked=state.allySiegeSlot!==null;
+ $('#siege-position').disabled=state.allySiegeSlot===null;
+ $('#siege-position').value=String(state.allySiegeSlot??4);
+}
+$('#siege-enabled').addEventListener('change',()=>{
+ state.allySiegeSlot=$('#siege-enabled').checked?Number($('#siege-position').value):null;
+ syncSiegeControls();invalidate(false);
+});
+$('#siege-position').addEventListener('change',()=>{
+ const position=Number($('#siege-position').value);
+ if($('#siege-enabled').checked&&Number.isInteger(position)&&position>=4&&position<=7){state.allySiegeSlot=position;invalidate(false);}
+});
+load();if(enemyGrid)syncEnemy();syncSiegeControls();render();
