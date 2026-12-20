@@ -121,3 +121,11 @@ $('#siege-position').addEventListener('change',()=>{
  if($('#siege-enabled').checked&&Number.isInteger(position)&&position>=4&&position<=7){state.allySiegeSlot=position;invalidate(false);}
 });
 load();if(enemyGrid)syncEnemy();syncSiegeControls();render();
+
+window.addEventListener('ally-import',e=>{
+ const entries=Object.entries(e.detail);
+ if(!entries.length||entries.some(([id,n])=>!UNITS[+id]||String(+id)!==id||!Number.isInteger(n)||n<1||n>99999))return;
+ Object.assign(state.ally,e.detail);
+ invalidate(false);catalog('ally');selected('ally');
+ $('#status').textContent='已更新我方 '+entries.length+' 種兵力，未掃描的兵種已保留。可按「自動佈陣」。';
+});
